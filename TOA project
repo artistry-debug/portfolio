@@ -1,0 +1,281 @@
+"""
+Design and Simulation of a Mealy Machine using Python
+-----------------------------------------------------
+Subject : Theory of Automata (TOA)
+
+A Mealy machine is a finite-state machine whose output depends on BOTH the
+current state and the current input symbol:
+
+    M = (Q, Sigma, Delta, delta, lambda, q0)
+
+    Q       : finite set of states
+    Sigma   : input alphabet
+    Delta   : output alphabet
+    delta   : Q x Sigma -> Q        (transition function)
+    lambda  : Q x Sigma -> Delta    (output function)
+    q0      : start state
+
+Features of this program
+    1. Create your own Mealy machine or pick a built-in example
+    2. Validate the machine (checks that it is complete and consistent)
+    3. Show the transition table
+    4. Run an input string step by step
+    5. Binary adder demo (adds two binary numbers)
+
+Run:  python mealy_simulator.py
+"""
+
+
+# --------------------------------------------------------------------------
+# Helper
+# --------------------------------------------------------------------------
+def tokenize(text):
+    """Split an input string into symbols.
+    '1010'      -> ['1', '0', '1', '0']
+    '01 10 11'  -> ['01', '10', '11']   (use spaces for multi-character symbols)
+    """
+    text = text.strip()
+    if " " in text:
+        return text.split()
+    return list(text)
+
+
+# --------------------------------------------------------------------------
+# Mealy machine
+# --------------------------------------------------------------------------
+class MealyMachine:
+    def __init__(self, name, states, inputs, outputs, start, transitions):
+        self.name = name
+        self.states = list(states)
+        self.inputs = list(inputs)
+        self.outputs = list(outputs)
+        self.start = start
+        # transitions: {(state, input): (next_state, output)}
+        self.transitions = dict(transitions)
+
+    # ---------------- validation ----------------
+    def validate(self):
+        """Return a list of error messages (empty list means the machine is valid)."""
+        errors = []
+        if self.start not in self.states:
+            errors.append(f"Start state '{self.start}' is not in the set of states.")
+        for (state, symbol), (nxt, out) in self.transitions.items():
+            if state not in self.states:
+                errors.append(f"Unknown state '{state}' in transition.")
+            if symbol not in self.inputs:
+                errors.append(f"Unknown input symbol '{symbol}' in transition.")
+            if nxt not in self.states:
+                errors.append(f"Unknown next state '{nxt}' in transition ({state}, {symbol}).")
+            if out not in self.outputs:
+                errors.append(f"Unknown output symbol '{out}' in transition ({state}, {symbol}).")
+        for state in self.states:
+            for symbol in self.inputs:
+                if (state, symbol) not in self.transitions:
+                    errors.append(f"Missing transition for state '{state}' on input '{symbol}'.")
+        return errors
+
+    # ---------------- display ----------------
+    def print_table(self):
+        print(f"\nTransition table of Mealy machine: {self.name}")
+        print("(each cell shows  next_state / output)")
+        col = 12
+        header = "State".ljust(col) + "".join(f"on '{a}'".ljust(col) for a in self.inputs)
+        print("-" * len(header))
+        print(header)
+        print("-" * len(header))
+        for q in self.states:
+            label = ("-> " if q == self.start else "   ") + q
+            row = label.ljust(col)
+            for a in self.inputs:
+                nxt, out = self.transitions[(q, a)]
+                row += f"{nxt} / {out}".ljust(col)
+            print(row)
+        print("-" * len(header))
+        print("(-> marks the start state; a Mealy machine has no final states)")
+
+    # ---------------- simulation ----------------
+    def run(self, symbols, verbose=True):
+        """Run the machine on a list of input symbols. Returns the output list."""
+        state = self.start
+        output = []
+        if verbose:
+            print(f"\nStart state: {state}")
+        for i, symbol in enumerate(symbols, start=1):
+            if (state, symbol) not in self.transitions:
+                raise ValueError(f"No transition from state '{state}' on input '{symbol}'.")
+            nxt, out = self.transitions[(state, symbol)]
+            if verbose:
+                print(f"Step {i}: {state} --{symbol}/{out}--> {nxt}")
+            output.append(out)
+            state = nxt
+        if verbose:
+            print(f"Final state: {state}")
+        return output
+
+
+# --------------------------------------------------------------------------
+# Built-in example machines
+# --------------------------------------------------------------------------
+def ones_complement():
+    return MealyMachine(
+        "1's Complement Generator",
+        states=["q0"], inputs=["0", "1"], outputs=["0", "1"], start="q0",
+        transitions={("q0", "0"): ("q0", "1"),
+                     ("q0", "1"): ("q0", "0")})
+
+
+def sequence_detector_101():
+    """Outputs 1 whenever the pattern 101 has just been completed (overlapping allowed)."""
+    return MealyMachine(
+        "Sequence Detector (101)",
+        states=["q0", "q1", "q2"], inputs=["0", "1"], outputs=["0", "1"], start="q0",
+        transitions={
+            ("q0", "0"): ("q0", "0"), ("q0", "1"): ("q1", "0"),   # q0: nothing matched
+            ("q1", "0"): ("q2", "0"), ("q1", "1"): ("q1", "0"),   # q1: seen '1'
+            ("q2", "0"): ("q0", "0"), ("q2", "1"): ("q1", "1"),   # q2: seen '10'
+        })
+
+
+def same_as_previous():
+    """Outputs 1 if the current bit equals the previous bit, else 0."""
+    return MealyMachine(
+        "Same-as-Previous-Bit",
+        states=["A", "B"], inputs=["0", "1"], outputs=["0", "1"], start="A",
+        transitions={
+            ("A", "0"): ("A", "1"), ("A", "1"): ("B", "0"),   # A: last bit was 0
+            ("B", "0"): ("A", "0"), ("B", "1"): ("B", "1"),   # B: last bit was 1
+        })
+
+
+def binary_adder():
+    """Serial binary adder. Input symbol = pair of bits 'ab' (LSB first).
+    State = carry (c0 or c1). Output = sum bit."""
+    pairs = ["00", "01", "10", "11"]
+    trans = {}
+    for carry in (0, 1):
+        for p in pairs:
+            total = int(p[0]) + int(p[1]) + carry
+            trans[(f"c{carry}", p)] = (f"c{total // 2}", str(total % 2))
+    return MealyMachine("Binary Adder", ["c0", "c1"], pairs, ["0", "1"], "c0", trans)
+
+
+def run_adder_demo(machine):
+    print("\nBinary adder demo: adds two binary numbers bit by bit (LSB first).")
+    a = input("First binary number  : ").strip()
+    b = input("Second binary number : ").strip()
+    if not (a and b) or set(a + b) - {"0", "1"}:
+        print("Please enter valid binary numbers (only 0 and 1).")
+        return
+    width = max(len(a), len(b)) + 1            # one extra bit for the final carry
+    a_pad, b_pad = a.zfill(width), b.zfill(width)
+    symbols = [a_pad[i] + b_pad[i] for i in range(width - 1, -1, -1)]  # LSB first
+    out = machine.run(symbols)
+    result = "".join(reversed(out)).lstrip("0") or "0"
+    print(f"\n{a} + {b} = {result}   (decimal: {int(a, 2)} + {int(b, 2)} = {int(result, 2)})")
+
+
+# --------------------------------------------------------------------------
+# Create a custom machine from user input
+# --------------------------------------------------------------------------
+def create_custom_machine():
+    print("\n--- Create your own Mealy machine ---")
+    name = input("Machine name: ").strip() or "Custom Machine"
+    states = [s.strip() for s in input("States (comma separated, e.g. q0,q1): ").split(",") if s.strip()]
+    inputs = [s.strip() for s in input("Input alphabet (comma separated, e.g. 0,1): ").split(",") if s.strip()]
+    outputs = [s.strip() for s in input("Output alphabet (comma separated, e.g. 0,1): ").split(",") if s.strip()]
+    start = input("Start state: ").strip()
+
+    transitions = {}
+    print("\nEnter each transition as  next_state,output  (example:  q1,0)")
+    for q in states:
+        for a in inputs:
+            while True:
+                raw = input(f"  From {q} on '{a}': ").replace(" ", "")
+                parts = raw.split(",")
+                if len(parts) == 2 and parts[0] and parts[1]:
+                    transitions[(q, a)] = (parts[0], parts[1])
+                    break
+                print("  Format must be  next_state,output  (example: q1,0)")
+
+    machine = MealyMachine(name, states, inputs, outputs, start, transitions)
+    errors = machine.validate()
+    if errors:
+        print("\nThe machine is NOT valid:")
+        for e in errors:
+            print("  -", e)
+        return None
+    print("\nMachine created and validated successfully.")
+    return machine
+
+
+# --------------------------------------------------------------------------
+# Menu actions
+# --------------------------------------------------------------------------
+def action_run(machine):
+    text = input("Enter input string (e.g. 1010): ")
+    symbols = tokenize(text)
+    bad = [s for s in symbols if s not in machine.inputs]
+    if not symbols or bad:
+        print(f"Invalid input. Allowed symbols: {', '.join(machine.inputs)}")
+        return
+    out = machine.run(symbols)
+    sep = " " if any(len(o) > 1 for o in out) else ""
+    print(f"\nInput  : {text.strip()}")
+    print(f"Output : {sep.join(out)}")
+
+
+def choose_machine():
+    print("\nChoose a machine:")
+    print("  1. 1's Complement Generator")
+    print("  2. Sequence Detector (101)")
+    print("  3. Same-as-Previous-Bit")
+    print("  4. Binary Adder")
+    print("  5. Create my own machine")
+    choice = input("Your choice (1-5): ").strip()
+    factories = {"1": ones_complement, "2": sequence_detector_101,
+                 "3": same_as_previous, "4": binary_adder}
+    if choice in factories:
+        return factories[choice]()
+    if choice == "5":
+        return create_custom_machine()
+    print("Invalid choice.")
+    return None
+
+
+def main():
+    print("=" * 60)
+    print("  MEALY MACHINE SIMULATOR  -  Theory of Automata Project")
+    print("=" * 60)
+    machine = None
+    while True:
+        current = machine.name if machine else "none selected"
+        print(f"\nCurrent machine: {current}")
+        print("  1. Choose / create a machine")
+        print("  2. Show transition table")
+        print("  3. Run an input string")
+        print("  4. Binary adder demo")
+        print("  0. Exit")
+        choice = input("Your choice: ").strip()
+
+        if choice == "0":
+            print("Goodbye!")
+            break
+        elif choice == "1":
+            m = choose_machine()
+            if m:
+                machine = m
+        elif choice == "4":
+            run_adder_demo(binary_adder())
+        elif choice in {"2", "3"}:
+            if machine is None:
+                print("Please choose a machine first (option 1).")
+            elif choice == "2":
+                machine.print_table()
+            else:
+                action_run(machine)
+        else:
+            print("Invalid choice.")
+
+
+if __name__ == "__main__":
+    main()
